@@ -9,49 +9,66 @@ st.set_page_config(
 )
 
 
+# Коэффициенты SCORE2 (SCORE2 working group, Eur Heart J 2021;42:2439-2454,
+# doi:10.1093/eurheartj/ehab309). scale1/scale2: регион очень высокого риска.
+SCORE2_PARAMS = {
+    "Мужской": {
+        "age": 0.3742,
+        "smoke": 0.6012,
+        "sbp": 0.2777,
+        "tchol": 0.1458,
+        "hdl": -0.2698,
+        "age_smoke": -0.0755,
+        "age_sbp": -0.0255,
+        "age_tchol": -0.0281,
+        "age_hdl": 0.0426,
+        "baseline_survival": 0.9605,
+        "scale1": 0.5836,
+        "scale2": 0.8294,
+    },
+    "Женский": {
+        "age": 0.4648,
+        "smoke": 0.7744,
+        "sbp": 0.3131,
+        "tchol": 0.1002,
+        "hdl": -0.2606,
+        "age_smoke": -0.1088,
+        "age_sbp": -0.0277,
+        "age_tchol": -0.0226,
+        "age_hdl": 0.0613,
+        "baseline_survival": 0.9776,
+        "scale1": 0.9412,
+        "scale2": 0.8329,
+    },
+}
+
+
 def calculate_score2_risk(age, sex, sbp, total_chol, hdl_chol, is_smoking):
+    """10-летний риск ССЗ по SCORE2, в процентах (40-69 лет, без диабета и ССЗ)."""
+    p = SCORE2_PARAMS[sex]
     c_age = (age - 60) / 5
     c_sbp = (sbp - 120) / 20
     c_tchol = total_chol - 6
     c_hdl = (hdl_chol - 1.3) / 0.5
     smoke = 1 if is_smoking else 0
 
-    if sex == "Женский":
-        l_pred = (
-            (0.3742 * c_age)
-            + (0.6012 * smoke)
-            + (0.2777 * c_sbp)
-            + (0.1458 * c_tchol)
-            + (-0.2698 * c_hdl)
-        )
-        l_pred += (
-            (-0.0755 * c_age * smoke)
-            + (-0.0255 * c_age * c_sbp)
-            + (-0.0281 * c_age * c_tchol)
-        )
-        scale1, scale2 = 0.5836, 0.8294
-    else:
-        l_pred = (
-            (0.4648 * c_age)
-            + (0.7744 * smoke)
-            + (0.3131 * c_sbp)
-            + (0.1002 * c_tchol)
-            + (-0.2606 * c_hdl)
-        )
-        l_pred += (
-            (-0.1088 * c_age * smoke)
-            + (-0.0277 * c_age * c_sbp)
-            + (-0.0226 * c_age * c_tchol)
-        )
-        scale1, scale2 = 0.9412, 0.8329
-
-    uncalibrated_risk = 1 - math.exp(-math.exp(l_pred))
-    uncalibrated_risk = max(0.00001, min(0.99999, uncalibrated_risk))
-
-    final_score = 1 - math.exp(
-        -math.exp(scale1 + scale2 * math.log(-math.log(1 - uncalibrated_risk)))
+    l_pred = (
+        p["age"] * c_age
+        + p["smoke"] * smoke
+        + p["sbp"] * c_sbp
+        + p["tchol"] * c_tchol
+        + p["hdl"] * c_hdl
+        + p["age_smoke"] * c_age * smoke
+        + p["age_sbp"] * c_age * c_sbp
+        + p["age_tchol"] * c_age * c_tchol
+        + p["age_hdl"] * c_age * c_hdl
     )
-    return final_score * 100
+
+    uncalibrated_risk = 1 - p["baseline_survival"] ** math.exp(l_pred)
+    calibrated_risk = 1 - math.exp(
+        -math.exp(p["scale1"] + p["scale2"] * math.log(-math.log(1 - uncalibrated_risk)))
+    )
+    return calibrated_risk * 100
 
 
 def get_risk_info(risk, age):
